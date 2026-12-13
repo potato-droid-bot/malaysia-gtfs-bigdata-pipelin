@@ -156,6 +156,7 @@ Real-world transit GPS transponders occasionally transmit stale timestamps when 
 ### 5. Value (Urban Mobility & Congestion Intelligence)
 Tracking **{distinct_vehicles:,} distinct public transport vehicles** at a mean speed of **{mean_speed_kmh} km/h** ({moving_pct}% actively moving) enables data-driven transit analytics: identifying peak-hour traffic bottlenecks along Penang and Klang Valley corridors, measuring bus headway bunching, and evaluating route reliability.
 """
+    df.head(25).to_csv("metrics/sample_preview.csv", index=False)
     Path("5VS_ELABORATION.md").write_text(report, encoding="utf-8")
     print(f"[{date_str}] Updated 5VS_ELABORATION.md | Total records: {total_records:,}")
 
