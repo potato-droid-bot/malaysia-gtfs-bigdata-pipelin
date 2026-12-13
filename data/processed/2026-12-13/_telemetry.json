@@ -1,0 +1,38 @@
+[
+  {
+    "date": "2026-12-13",
+    "ingested_at_utc": "2026-12-13T01:16:05.753150+00:00",
+    "dataset": "weather_forecast",
+    "source_url": "https://api.data.gov.my/weather/forecast",
+    "record_count": 3080,
+    "column_count": 12,
+    "fetch_duration_sec": 3.5393,
+    "raw_bytes": 1245403,
+    "jsonl_bytes": 1272599,
+    "parquet_bytes": 22779
+  },
+  {
+    "date": "2026-12-13",
+    "ingested_at_utc": "2026-12-13T01:16:05.753150+00:00",
+    "dataset": "weather_warning",
+    "source_url": "https://api.data.gov.my/weather/warning",
+    "record_count": 4,
+    "column_count": 13,
+    "fetch_duration_sec": 0.595,
+    "raw_bytes": 8473,
+    "jsonl_bytes": 8023,
+    "parquet_bytes": 14941
+  },
+  {
+    "date": "2026-12-13",
+    "ingested_at_utc": "2026-12-13T01:16:05.753150+00:00",
+    "dataset": "earthquake_warning",
+    "source_url": "https://api.data.gov.my/weather/warning/earthquake",
+    "record_count": 956,
+    "column_count": 19,
+    "fetch_duration_sec": 0.8427,
+    "raw_bytes": 629542,
+    "jsonl_bytes": 607975,
+    "parquet_bytes": 121689
+  }
+]
