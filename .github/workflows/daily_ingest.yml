@@ -1,10 +1,10 @@
-name: Daily Open Data Ingestion & 5Vs Calculation
+name: Automated GTFS-Realtime Ingestion & 5Vs Calculation
 
 on:
   schedule:
-    # Runs daily at 00:00 UTC (08:00 Malaysia Time)
-    - cron: "0 0 * * *"
-  workflow_dispatch: # Allows manual test runs from the GitHub Actions tab
+    # Runs every 20 minutes (each run collects 10 minutes of 60s GPS updates)
+    - cron: "*/20 * * * *"
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -28,13 +28,13 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Run daily open data ingestion
+      - name: Collect 10-minute GTFS-Realtime batch
         run: python scripts/ingest_data.py
 
-      - name: Calculate 5 V's metrics and update elaboration report
+      - name: Calculate cumulative 5 V's metrics
         run: python scripts/calculate_5vs.py
 
-      - name: Commit and push daily dataset & 5 V's report
+      - name: Commit and push Parquet batch & 5 V's report
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -42,6 +42,7 @@ jobs:
           if git diff --staged --quiet; then
             echo "No new changes to commit."
           else
-            git commit -m "chore(data): daily ingest and 5Vs metrics ($(date -u +'%Y-%m-%d')) [skip ci]"
+            git commit -m "chore(gtfs): ingest batch and update 5Vs ($(date -u +'%Y-%m-%d %H:%M')) [skip ci]"
+            git pull --rebase
             git push
           fi
