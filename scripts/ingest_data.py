@@ -13,6 +13,10 @@ FEEDS = {
         "url": "https://api.data.gov.my/gtfs-realtime/vehicle-position/prasarana?category=rapid-bus-kl",
         "agency": "Prasarana (Rapid KL Bus)",
     },
+    "rapid_bus_mrtfeeder": {
+        "url": "https://api.data.gov.my/gtfs-realtime/vehicle-position/prasarana?category=rapid-bus-mrtfeeder",
+        "agency": "Prasarana (Rapid KL MRT Feeder)",
+    },
     "rapid_bus_penang": {
         "url": "https://api.data.gov.my/gtfs-realtime/vehicle-position/prasarana?category=rapid-bus-penang",
         "agency": "Prasarana (Rapid Penang Bus)",
@@ -21,15 +25,23 @@ FEEDS = {
         "url": "https://api.data.gov.my/gtfs-realtime/vehicle-position/ktmb",
         "agency": "Keretapi Tanah Melayu Berhad (KTMB)",
     },
+    "mybas_johor": {
+        "url": "https://api.data.gov.my/gtfs-realtime/vehicle-position/mybas-johor",
+        "agency": "BAS.MY Johor Bahru",
+    },
+    "mybas_ipoh": {
+        "url": "https://api.data.gov.my/gtfs-realtime/vehicle-position/mybas-ipoh",
+        "agency": "BAS.MY Ipoh",
+    },
 }
 
 PORTAL_URL = "https://developer.data.gov.my/realtime-api/gtfs-realtime"
 LICENSE = "CC BY 4.0 (Creative Commons Attribution 4.0 International)"
-PROVIDER = "Prasarana & KTMB via Jabatan Digital Negara (data.gov.my)"
+PROVIDER = "Prasarana, KTMB & BAS.MY via Jabatan Digital Negara (data.gov.my)"
 
-# 3 feeds x 20s spacing = 3 requests/min (safely under data.gov.my's 4 req/min limit)
-# 10 cycles x 60s = ~10 minutes of live collection per GitHub Actions run
-POLL_CYCLES = 10
+# 6 feeds x 20s spacing = 3 requests/min (safely under data.gov.my's 4 req/min limit)
+# 14 cycles x 2 min/cycle = 28 minutes of active collection per GitHub Actions run
+POLL_CYCLES = 14
 REQUEST_SPACING_SEC = 20
 
 
@@ -76,7 +88,6 @@ def main() -> None:
 
     all_records: list[dict] = []
     total_fetch_sec = 0.0
-    total_proto_bytes = 0
     successful_calls = 0
 
     for cycle in range(1, POLL_CYCLES + 1):
@@ -86,7 +97,6 @@ def main() -> None:
                 rows, elapsed_sec, _ = fetch_gtfs_feed(feed_key, meta["url"], cycle_utc)
                 all_records.extend(rows)
                 total_fetch_sec += elapsed_sec
-                total_proto_bytes += len(rows) * 140  # Approx wire protobuf footprint
                 successful_calls += 1
             except (requests.RequestException, DecodeError) as exc:
                 print(f"[Cycle {cycle}] Warning on {feed_key}: {exc}")
@@ -100,7 +110,6 @@ def main() -> None:
     parquet_path = proc_dir / f"gtfs_batch_{time_tag}.parquet"
     df.to_parquet(parquet_path, index=False, compression="snappy")
 
-    # Estimate equivalent uncompressed JSON footprint for storage comparison
     json_equiv_bytes = len(df.to_json(orient="records", lines=True).encode("utf-8"))
 
     telemetry = {
