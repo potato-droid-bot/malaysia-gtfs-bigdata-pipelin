@@ -4,128 +4,101 @@ from pathlib import Path
 import pandas as pd
 
 
-def folder_size_bytes(path: Path) -> int:
-    if not path.exists():
-        return 0
-    return sum(f.stat().st_size for f in path.rglob("*") if f.is_file())
-
-
 def main() -> None:
     now_utc = datetime.now(timezone.utc)
     date_str = now_utc.strftime("%Y-%m-%d")
-    proc_dir = Path("data/processed") / date_str
-    telemetry_path = proc_dir / "_telemetry.json"
 
-    if not telemetry_path.exists():
-        raise FileNotFoundError(f"Missing telemetry file: {telemetry_path}")
+    parquet_files = sorted(Path("data/processed").rglob("gtfs_batch_*.parquet"))
+    telemetry_files = sorted(Path("data/processed").rglob("_telemetry_*.json"))
 
-    telemetry = json.loads(telemetry_path.read_text(encoding="utf-8"))
-    tel_df = pd.DataFrame(telemetry)
+    if not parquet_files or not telemetry_files:
+        raise FileNotFoundError("No GTFS-Realtime batch files found in data/processed/")
+
+    tel_records = [json.loads(f.read_text(encoding="utf-8")) for f in telemetry_files]
+    tel_df = pd.DataFrame(tel_records)
+
+    # Load all collected Parquet batches
+    df = pd.concat((pd.read_parquet(f) for f in parquet_files), ignore_index=True)
 
     # --- 1. VOLUME ---
-    daily_records = int(tel_df["record_count"].sum())
-    daily_raw_kb = round(tel_df["raw_bytes"].sum() / 1024, 2)
-    daily_parquet_kb = round(tel_df["parquet_bytes"].sum() / 1024, 2)
+    total_records = int(len(df))
+    today_records = int(tel_df[tel_df["date"] == date_str]["record_count"].sum())
+    total_parquet_mb = round(tel_df["parquet_bytes"].sum() / (1024 ** 2), 3)
+    total_json_equiv_mb = round(tel_df["json_equiv_bytes"].sum() / (1024 ** 2), 3)
     compression_ratio = round(
-        tel_df["raw_bytes"].sum() / max(tel_df["parquet_bytes"].sum(), 1), 2
+        tel_df["json_equiv_bytes"].sum() / max(tel_df["parquet_bytes"].sum(), 1), 2
     )
-    cumulative_raw_mb = round(folder_size_bytes(Path("data/raw")) / (1024 ** 2), 3)
-    projected_annual_raw_mb = round(daily_raw_kb * 365 / 1024, 2)
+    tier_b_progress_pct = round((total_records / 1_000_000) * 100, 2)
 
     # --- 2. VELOCITY ---
-    total_fetch_sec = round(float(tel_df["fetch_duration_sec"].sum()), 4)
-    ingestion_rate_rec_sec = round(daily_records / max(total_fetch_sec, 0.001), 2)
-    ingestion_rate_kb_sec = round(daily_raw_kb / max(total_fetch_sec, 0.001), 2)
+    total_fetch_sec = max(float(tel_df["total_fetch_duration_sec"].sum()), 0.001)
+    api_throughput_rec_sec = round(total_records / total_fetch_sec, 2)
+    api_throughput_kb_sec = round(
+        (tel_df["json_equiv_bytes"].sum() / 1024) / total_fetch_sec, 2
+    )
+
+    ts_col = pd.to_datetime(df["collected_at_utc"], errors="coerce").dropna()
+    active_span_hours = max((ts_col.max() - ts_col.min()).total_seconds() / 3600, 0.16)
+    sustained_rec_per_hour = round(total_records / active_span_hours, 1)
 
     # --- 3. VARIETY ---
-    forecast_df = pd.read_parquet(proc_dir / "weather_forecast.parquet")
-    distinct_schemas = len(telemetry)
-    total_attributes = int(tel_df["column_count"].sum())
-    location_categories = (
-        forecast_df["location_location_id"].str[:2].nunique()
-        if "location_location_id" in forecast_df.columns
-        else 0
-    )
+    distinct_agencies = int(df["agency_feed"].nunique()) if "agency_feed" in df.columns else 0
+    total_attributes = int(len(df.columns))
 
     # --- 4. VERACITY ---
-    total_cells = forecast_df.size
-    non_null_cells = int(forecast_df.count().sum())
-    completeness_pct = round((non_null_cells / max(total_cells, 1)) * 100, 2)
+    completeness_pct = round((int(df.count().sum()) / max(df.size, 1)) * 100, 2)
 
-    key_cols = [
-        c
-        for c in ["date", "location_location_id"]
-        if c in forecast_df.columns
-    ]
-    if key_cols:
-        unique_rows = len(forecast_df.drop_duplicates(subset=key_cols))
-        uniqueness_pct = round((unique_rows / max(len(forecast_df), 1)) * 100, 2)
+    dedup_cols = [c for c in ["agency_feed", "vehicle_id", "timestamp"] if c in df.columns]
+    if dedup_cols:
+        unique_updates = len(df.drop_duplicates(subset=dedup_cols))
+        uniqueness_pct = round((unique_updates / max(total_records, 1)) * 100, 2)
     else:
+        unique_updates = total_records
         uniqueness_pct = 100.0
 
-    if {"min_temp", "max_temp"}.issubset(forecast_df.columns):
-        valid_temp = forecast_df[
-            (forecast_df["min_temp"] >= 10)
-            & (forecast_df["max_temp"] <= 45)
-            & (forecast_df["min_temp"] <= forecast_df["max_temp"])
-        ]
-        domain_validity_pct = round(
-            (len(valid_temp) / max(len(forecast_df), 1)) * 100, 2
-        )
+    # Check Malaysia GPS bounding box (0.8N-7.5N, 99.5E-119.5E) to detect transponder drift (E028)
+    if {"position_latitude", "position_longitude"}.issubset(df.columns):
+        lat = pd.to_numeric(df["position_latitude"], errors="coerce")
+        lon = pd.to_numeric(df["position_longitude"], errors="coerce")
+        valid_geo = df[(lat >= 0.8) & (lat <= 7.5) & (lon >= 99.5) & (lon <= 119.5)]
+        geo_validity_pct = round((len(valid_geo) / max(total_records, 1)) * 100, 2)
     else:
-        domain_validity_pct = 100.0
+        geo_validity_pct = 100.0
 
     # --- 5. VALUE ---
-    warning_raw = json.loads(
-        (Path("data/raw") / date_str / "weather_warning.json").read_text(encoding="utf-8")
-    )
-    quake_raw = json.loads(
-        (Path("data/raw") / date_str / "earthquake_warning.json").read_text(
-            encoding="utf-8"
-        )
-    )
-    active_warnings = int(warning_raw["record_count"])
-    recent_quakes = int(quake_raw["record_count"])
-
-    if "summary_forecast" in forecast_df.columns:
-        storm_mask = forecast_df["summary_forecast"].astype(str).str.contains(
-            "Ribut petir|Hujan|Thunderstorm|Rain", case=False, na=False
-        )
-        rain_storm_pct = round((storm_mask.sum() / max(len(forecast_df), 1)) * 100, 2)
+    distinct_vehicles = int(df["vehicle_id"].nunique()) if "vehicle_id" in df.columns else 0
+    if "position_speed" in df.columns:
+        speeds_ms = pd.to_numeric(df["position_speed"], errors="coerce").dropna()
+        mean_speed_kmh = round(float(speeds_ms.mean() * 3.6), 2) if len(speeds_ms) else 0.0
+        moving_pct = round(((speeds_ms > 0.5).sum() / max(len(speeds_ms), 1)) * 100, 2)
     else:
-        rain_storm_pct = 0.0
+        mean_speed_kmh = 0.0
+        moving_pct = 0.0
 
-    avg_temp_spread = (
-        round(float((forecast_df["max_temp"] - forecast_df["min_temp"]).mean()), 2)
-        if {"min_temp", "max_temp"}.issubset(forecast_df.columns)
-        else 0.0
-    )
-
-    # Append to longitudinal CSV history
+    # Update longitudinal metrics/5vs_history.csv
     metrics_dir = Path("metrics")
     metrics_dir.mkdir(parents=True, exist_ok=True)
     history_csv = metrics_dir / "5vs_history.csv"
 
     row = {
         "date": date_str,
-        "daily_records": daily_records,
-        "daily_raw_kb": daily_raw_kb,
-        "daily_parquet_kb": daily_parquet_kb,
+        "cumulative_records": total_records,
+        "today_records": today_records,
+        "tier_b_1m_progress_pct": tier_b_progress_pct,
+        "cumulative_parquet_mb": total_parquet_mb,
+        "json_equiv_mb": total_json_equiv_mb,
         "compression_ratio": compression_ratio,
-        "cumulative_raw_mb": cumulative_raw_mb,
-        "projected_annual_raw_mb": projected_annual_raw_mb,
-        "ingestion_rate_rec_sec": ingestion_rate_rec_sec,
-        "ingestion_rate_kb_sec": ingestion_rate_kb_sec,
-        "distinct_endpoints": distinct_schemas,
+        "api_throughput_rec_sec": api_throughput_rec_sec,
+        "api_throughput_kb_sec": api_throughput_kb_sec,
+        "sustained_rec_per_hour": sustained_rec_per_hour,
+        "distinct_agencies": distinct_agencies,
         "total_attributes": total_attributes,
-        "location_hierarchy_types": location_categories,
         "completeness_pct": completeness_pct,
         "uniqueness_pct": uniqueness_pct,
-        "domain_validity_pct": domain_validity_pct,
-        "active_weather_warnings": active_warnings,
-        "recent_earthquakes": recent_quakes,
-        "rain_or_storm_forecast_pct": rain_storm_pct,
-        "avg_diurnal_temp_spread_c": avg_temp_spread,
+        "geo_validity_pct": geo_validity_pct,
+        "distinct_vehicles": distinct_vehicles,
+        "mean_fleet_speed_kmh": mean_speed_kmh,
+        "active_moving_pct": moving_pct,
     }
 
     if history_csv.exists():
@@ -137,11 +110,11 @@ def main() -> None:
 
     hist_df.to_csv(history_csv, index=False)
 
-    # Write formatted 5 V's Elaboration Report
-    report = f"""# Big Data 5 V's Calculation & Elaboration Report
+    # Generate 5VS_ELABORATION.md
+    report = f"""# Big Data 5 V's Calculation & Elaboration Report (GTFS-Realtime)
 
 **Last Automated Run (UTC):** `{now_utc.isoformat()}`  
-**Official Open Data Source:** [Malaysia Open Data Portal (`api.data.gov.my`)](https://developer.data.gov.my/realtime-api/weather) — MET Malaysia  
+**Official Open Data Source:** [Malaysia Open Data Portal (`api.data.gov.my`)](https://developer.data.gov.my/realtime-api/gtfs-realtime) — Prasarana & KTMB  
 **License:** Creative Commons Attribution 4.0 International (CC BY 4.0)  
 
 ---
@@ -150,45 +123,41 @@ def main() -> None:
 
 | Big Data Dimension | Calculated Metric | Value | Formula / Measurement Basis |
 | :--- | :--- | :--- | :--- |
-| **1. Volume** | Daily Ingested Records ($N_{{\\text{{daily}}}}$) | **{daily_records:,} rows** | $\\sum_{{i=1}}^{{3}} N_i$ across forecast, warning & seismic feeds |
-| **1. Volume** | Daily Raw JSON Size ($S_{{\\text{{raw}}}}$) | **{daily_raw_kb} KB** | Uncompressed UTF-8 JSON with provenance metadata |
-| **1. Volume** | Daily Parquet Size ($S_{{\\text{{parquet}}}}$) | **{daily_parquet_kb} KB** ({compression_ratio}x smaller) | Columnar Snappy compression ($R_c = S_{{\\text{{raw}}}} / S_{{\\text{{parquet}}}}$) |
-| **1. Volume** | Cumulative / Projected Annual Volume | **{cumulative_raw_mb} MB** / **{projected_annual_raw_mb} MB/yr** | $V_{{\\text{{annual}}}} = S_{{\\text{{raw}}}} \\times 365$ |
-| **2. Velocity** | Batch Ingestion Schedule | **1 batch / 24 hours** | Automated daily cron (`00:00 UTC` / `08:00 MYT`) |
-| **2. Velocity** | Pipeline Throughput ($\\lambda$) | **{ingestion_rate_rec_sec} rec/s** ({ingestion_rate_kb_sec} KB/s) | $\\lambda = N_{{\\text{{daily}}}} / \\Delta t_{{\\text{{fetch}}}}$ |
-| **3. Variety** | Schema & Format Diversity | **{distinct_schemas} schemas / 3 formats** | Nested JSON, line-delimited JSONL & columnar Parquet |
-| **3. Variety** | Spatial Hierarchy Types | **{location_categories} location tiers** | State (`St`), District (`Ds`), Town (`Tn`), Division (`Dv`), Recreation (`Rc`) |
-| **4. Veracity** | Data Completeness ($C$) | **{completeness_pct}%** | $C = (1 - N_{{\\text{{null}}}} / N_{{\\text{{cells}}}}) \\times 100$ |
-| **4. Veracity** | Record Uniqueness ($U$) | **{uniqueness_pct}%** | Deduplicated on composite key `(date, location_location_id)` |
-| **4. Veracity** | Physical Domain Validity ($V_d$) | **{domain_validity_pct}%** | Checks $10^\\circ\\text{{C}} \\le T_{{\\min}} \\le T_{{\\max}} \\le 45^\\circ\\text{{C}}$ |
-| **5. Value** | Active Severe Weather / Seismic Alerts | **{active_warnings} warnings / {recent_quakes} quakes** | Real-time hazard tracking for early disaster response |
-| **5. Value** | Precipitation / Thunderstorm Exposure | **{rain_storm_pct}%** of location-days | Proportion of forecasts predicting rain or thunderstorms |
-| **5. Value** | Mean Diurnal Temperature Range ($\\Delta T$) | **{avg_temp_spread} °C** | $\\frac{{1}}{{N}} \\sum (T_{{\\max}} - T_{{\\min}})$ |
+| **1. Volume** | Cumulative Collected Records ($N_{{\\text{{total}}}}$) | **{total_records:,} rows** ({tier_b_progress_pct}% of 1M target) | $\\sum N_i$ across all automated polling batches |
+| **1. Volume** | Today's Ingested Records ($N_{{\\text{{today}}}}$) | **{today_records:,} rows** | Collected on `{date_str}` across 3 transit feeds |
+| **1. Volume** | Parquet Storage vs. JSON Equivalent | **{total_parquet_mb} MB** vs. **{total_json_equiv_mb} MB** ({compression_ratio}x smaller) | Columnar Snappy compression ($R_c = S_{{\\text{{JSON}}}} / S_{{\\text{{Parquet}}}}$) |
+| **2. Velocity** | Upstream & Polling Cadence | **30s refresh / 60s poll** | 10-min collection windows every 20 mins (`3 req/min`) |
+| **2. Velocity** | Active API Throughput ($\\lambda_{{\\text{{fetch}}}}$) | **{api_throughput_rec_sec} rec/s** ({api_throughput_kb_sec} KB/s) | $\\lambda_{{\\text{{fetch}}}} = N_{{\\text{{total}}}} / \\Delta t_{{\\text{{fetch}}}}$ |
+| **2. Velocity** | Sustained Collection Rate | **{sustained_rec_per_hour:,} rec/hr** | Cumulative records divided by elapsed collection span |
+| **3. Variety** | Multi-Modal Transit Agencies | **{distinct_agencies} feeds** (`rapid-bus-kl`, `rapid-bus-penang`, `ktmb`) | Urban bus, island bus, and intercity/commuter rail |
+| **3. Variety** | Schema & Format Diversity | **{total_attributes} attributes / 3 formats** | Binary Protobuf (`.proto`) $\\rightarrow$ Parquet (`.parquet`) + JSON |
+| **4. Veracity** | Cell Completeness ($C$) | **{completeness_pct}%** | $C = (1 - N_{{\\text{{null}}}} / N_{{\\text{{cells}}}}) \\times 100$ |
+| **4. Veracity** | Unique Transponder Pings ($U$) | **{uniqueness_pct}%** ({unique_updates:,} unique) | Deduplicated on `(agency_feed, vehicle_id, timestamp)` |
+| **4. Veracity** | Geospatial Bounding Validity ($V_{{\\text{{geo}}}}$) | **{geo_validity_pct}%** | Checks $0.8^\\circ\\text{{N}} \\le \\text{{lat}} \\le 7.5^\\circ\\text{{N}}$, $99.5^\\circ\\text{{E}} \\le \\text{{lon}} \\le 119.5^\\circ\\text{{E}}$ |
+| **5. Value** | Active Fleet Size Tracked | **{distinct_vehicles:,} vehicles** | Distinct buses and trains monitored across Malaysia |
+| **5. Value** | Mean Fleet Speed & Utilization | **{mean_speed_kmh} km/h** ({moving_pct}% in motion) | Derived from live GPS speed telemetry (`position_speed`) |
 
 ---
 
 ## Academic Elaboration of the 5 V's
 
-### 1. Volume (Scale of Stored Data)
-Although a single daily snapshot is compact (~{daily_raw_kb} KB in raw JSON), continuous daily ingestion accumulates multi-year spatiotemporal panels exceeding **{projected_annual_raw_mb} MB/year** in raw form alone. Converting nested JSON into **Apache Parquet** achieves a **{compression_ratio}x storage reduction**, demonstrating why Big Data ecosystems (Hadoop HDFS and Apache Spark) favor columnar storage over row-oriented JSON.
+### 1. Volume (High-Frequency Spatiotemporal Scale)
+Polling live GPS vehicle positions across **Rapid KL**, **Rapid Penang**, and **KTMB** generates thousands of records every 10 minutes, scaling toward **1,000,000+ records** within days. Storing decoded Protocol Buffer records in **Snappy-compressed Apache Parquet** achieves a **{compression_ratio}x storage reduction** compared to row-oriented JSON, enabling efficient distributed processing in Apache Spark.
 
-### 2. Velocity (Speed of Generation & Ingestion)
-The upstream source exhibits dual velocity characteristics: the 7-day general forecast refreshes on a **daily batch cycle**, whereas severe weather and seismic endpoints update on an **event-driven real-time basis**. GitHub Actions automates daily extraction at `{ingestion_rate_rec_sec} records/sec` without manual intervention, preserving historical daily states that the live API otherwise overwrites.
+### 2. Velocity (Real-Time Stream Ingestion)
+Upstream GTFS-Realtime vehicle positions refresh every **30 seconds**. To capture transient movement states before they are overwritten while respecting `api.data.gov.my`'s **4 requests/minute** rate limit, the pipeline executes automated 10-minute polling bursts at **60-second intervals** (`{api_throughput_rec_sec} records/sec` active network throughput).
 
-### 3. Variety (Structural & Semantic Heterogeneity)
-The dataset integrates **three distinct schemas** across semi-structured nested JSON, flat JSONL, and binary columnar Parquet formats:
-* **Quantitative numerical fields:** `min_temp`, `max_temp`, seismic magnitude, and depth.
-* **Hierarchical spatial identifiers:** `location_id` prefixes (`St`, `Ds`, `Tn`, `Dv`, `Rc`).
-* **Unstructured bilingual text:** Malay and English meteorological advisories (`text_en`, `instruction_en`).
+### 3. Variety (Binary Protobuf, Geospatial & Multi-Modal Telemetry)
+Unlike static CSV tables, GTFS-Realtime is served in binary **Protocol Buffers (`.proto`)** and integrates heterogeneous attributes across **bus and rail networks**: continuous floating-point GPS coordinates (`latitude`, `longitude`), kinematic vectors (`speed`, `bearing`), hierarchical trip/route IDs, and Unix epoch timestamps.
 
-### 4. Veracity (Data Quality, Trust & Provenance)
-Automated quality gates evaluate every daily batch across three statistical dimensions—**Completeness ({completeness_pct}%)**, **Uniqueness ({uniqueness_pct}%)**, and **Domain Validity ({domain_validity_pct}%)**—while embedding HTTP status codes, UTC timestamps, and official `data.gov.my` source URLs directly inside every raw archive.
+### 4. Veracity (Transponder Drift & Deduplication)
+Real-world transit GPS transponders occasionally transmit stale timestamps when parked at depots or out-of-bounds coordinates (documented as GTFS error `E028` by `data.gov.my`). The pipeline quantifies **Completeness ({completeness_pct}%)**, **Unique Transponder Updates ({uniqueness_pct}%)**, and **Malaysian Geospatial Validity ({geo_validity_pct}%)** on every batch.
 
-### 5. Value (Actionable Decision Intelligence)
-Raw meteorological logs are transformed into high-value indicators: quantifying national thunderstorm/rain exposure (**{rain_storm_pct}%** of location-days), tracking active MET Malaysia severe weather warnings (**{active_warnings} active**), and measuring diurnal thermal spreads (**{avg_temp_spread} °C**) for flood risk modeling, agriculture, and urban infrastructure planning.
+### 5. Value (Urban Mobility & Congestion Intelligence)
+Tracking **{distinct_vehicles:,} distinct public transport vehicles** at a mean speed of **{mean_speed_kmh} km/h** ({moving_pct}% actively moving) enables data-driven transit analytics: identifying peak-hour traffic bottlenecks along Penang and Klang Valley corridors, measuring bus headway bunching, and evaluating route reliability.
 """
     Path("5VS_ELABORATION.md").write_text(report, encoding="utf-8")
-    print(f"[{date_str}] Updated metrics/5vs_history.csv and 5VS_ELABORATION.md")
+    print(f"[{date_str}] Updated 5VS_ELABORATION.md | Total records: {total_records:,}")
 
 
 if __name__ == "__main__":
