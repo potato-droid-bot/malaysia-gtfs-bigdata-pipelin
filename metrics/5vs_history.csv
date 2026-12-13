@@ -1,2 +1,2 @@
 date,cumulative_records,today_records,tier_b_1m_progress_pct,cumulative_parquet_mb,json_equiv_mb,compression_ratio,api_throughput_rec_sec,api_throughput_kb_sec,sustained_rec_per_hour,distinct_agencies,total_attributes,completeness_pct,uniqueness_pct,geo_validity_pct,distinct_vehicles,mean_fleet_speed_kmh,active_moving_pct,avg_daily_records,run_rate_daily_records,projected_monthly_30d,projected_yearly_365d,sustained_rec_per_sec,sustained_rec_per_hr
-2026-12-13,14027,14027,1.4,0.517,6.228,12.04,62.68,,,6,19,76.69,99.17,99.69,659,69.6,68.66,14027.0,78066.0,2341994.0,28494265.0,0.9035,3252.77
+2026-12-13,19723,19723,1.97,0.747,8.928,11.95,64.71,,,6,19,76.71,99.34,99.7,695,69.03,68.82,19723.0,86915.0,2607437.0,31723814.0,1.006,3621.44
