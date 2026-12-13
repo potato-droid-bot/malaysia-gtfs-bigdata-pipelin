@@ -4,114 +4,128 @@ from datetime import datetime, timezone
 from pathlib import Path
 import pandas as pd
 import requests
+from google.protobuf.json_format import MessageToDict
+from google.protobuf.message import DecodeError
+from google.transit import gtfs_realtime_pb2
 
-SOURCES = {
-    "weather_forecast": {
-        "url": "https://api.data.gov.my/weather/forecast",
-        "portal": "https://developer.data.gov.my/realtime-api/weather",
-        "update_cadence": "Daily",
+FEEDS = {
+    "rapid_bus_kl": {
+        "url": "https://api.data.gov.my/gtfs-realtime/vehicle-position/prasarana?category=rapid-bus-kl",
+        "agency": "Prasarana (Rapid KL Bus)",
     },
-    "weather_warning": {
-        "url": "https://api.data.gov.my/weather/warning",
-        "portal": "https://developer.data.gov.my/realtime-api/weather",
-        "update_cadence": "Event-driven (Real-time)",
+    "rapid_bus_penang": {
+        "url": "https://api.data.gov.my/gtfs-realtime/vehicle-position/prasarana?category=rapid-bus-penang",
+        "agency": "Prasarana (Rapid Penang Bus)",
     },
-    "earthquake_warning": {
-        "url": "https://api.data.gov.my/weather/warning/earthquake",
-        "portal": "https://developer.data.gov.my/realtime-api/weather",
-        "update_cadence": "Event-driven (Real-time)",
+    "ktmb_rail": {
+        "url": "https://api.data.gov.my/gtfs-realtime/vehicle-position/ktmb",
+        "agency": "Keretapi Tanah Melayu Berhad (KTMB)",
     },
 }
 
+PORTAL_URL = "https://developer.data.gov.my/realtime-api/gtfs-realtime"
 LICENSE = "CC BY 4.0 (Creative Commons Attribution 4.0 International)"
-PROVIDER = "MET Malaysia via Jabatan Digital Negara (data.gov.my)"
+PROVIDER = "Prasarana & KTMB via Jabatan Digital Negara (data.gov.my)"
+
+# 3 feeds x 20s spacing = 3 requests/min (safely under data.gov.my's 4 req/min limit)
+# 10 cycles x 60s = ~10 minutes of live collection per GitHub Actions run
+POLL_CYCLES = 10
+REQUEST_SPACING_SEC = 20
 
 
-def fetch_endpoint(name: str, meta: dict) -> tuple[list[dict], float, int]:
+def fetch_gtfs_feed(feed_key: str, url: str, collected_utc: str) -> tuple[list[dict], float, int]:
     headers = {
-        "User-Agent": "Academic-BigData-5Vs-Pipeline/1.0 (https://data.gov.my CC-BY-4.0)"
+        "User-Agent": "USM-EEM426-BigData-TierB/1.0 (https://data.gov.my CC-BY-4.0)"
     }
-    t0 = time.perf_counter()
-    resp = requests.get(meta["url"], headers=headers, timeout=30)
-    elapsed = time.perf_counter() - t0
-    resp.raise_for_status()
-    payload = resp.json()
-    if not isinstance(payload, list):
-        payload = payload.get("data", [])
-    return payload, elapsed, resp.status_code
+    for attempt in range(3):
+        t0 = time.perf_counter()
+        resp = requests.get(url, headers=headers, timeout=30)
+        elapsed = time.perf_counter() - t0
+
+        if resp.status_code == 429 and attempt < 2:
+            time.sleep(45)
+            continue
+
+        resp.raise_for_status()
+        feed = gtfs_realtime_pb2.FeedMessage()
+        feed.ParseFromString(resp.content)
+
+        feed_ts = getattr(feed.header, "timestamp", None)
+        rows = []
+        for entity in feed.entity:
+            if entity.HasField("vehicle"):
+                rec = MessageToDict(entity.vehicle)
+                rec["entity_id"] = entity.id
+                rec["agency_feed"] = feed_key
+                rec["feed_header_ts"] = feed_ts
+                rec["collected_at_utc"] = collected_utc
+                rows.append(rec)
+
+        return rows, elapsed, resp.status_code
+
+    return [], 0.0, 429
 
 
 def main() -> None:
-    now_utc = datetime.now(timezone.utc)
-    date_str = now_utc.strftime("%Y-%m-%d")
-    ingest_ts = now_utc.isoformat()
+    run_start = datetime.now(timezone.utc)
+    date_str = run_start.strftime("%Y-%m-%d")
+    time_tag = run_start.strftime("%H%M%S")
 
-    raw_dir = Path("data/raw") / date_str
     proc_dir = Path("data/processed") / date_str
-    raw_dir.mkdir(parents=True, exist_ok=True)
     proc_dir.mkdir(parents=True, exist_ok=True)
 
-    run_telemetry = []
+    all_records: list[dict] = []
+    total_fetch_sec = 0.0
+    total_proto_bytes = 0
+    successful_calls = 0
 
-    for name, meta in SOURCES.items():
-        records, elapsed_sec, status_code = fetch_endpoint(name, meta)
+    for cycle in range(1, POLL_CYCLES + 1):
+        cycle_utc = datetime.now(timezone.utc).isoformat()
+        for feed_key, meta in FEEDS.items():
+            try:
+                rows, elapsed_sec, _ = fetch_gtfs_feed(feed_key, meta["url"], cycle_utc)
+                all_records.extend(rows)
+                total_fetch_sec += elapsed_sec
+                total_proto_bytes += len(rows) * 140  # Approx wire protobuf footprint
+                successful_calls += 1
+            except (requests.RequestException, DecodeError) as exc:
+                print(f"[Cycle {cycle}] Warning on {feed_key}: {exc}")
 
-        # 1. Save raw JSON with explicit source attribution & provenance
-        raw_envelope = {
-            "provenance": {
-                "dataset_name": name,
-                "source_api_url": meta["url"],
-                "documentation_url": meta["portal"],
-                "data_provider": PROVIDER,
-                "license": LICENSE,
-                "ingested_at_utc": ingest_ts,
-                "http_status": status_code,
-                "fetch_duration_sec": round(elapsed_sec, 4),
-            },
-            "record_count": len(records),
-            "records": records,
-        }
-        raw_path = raw_dir / f"{name}.json"
-        raw_path.write_text(
-            json.dumps(raw_envelope, indent=2, ensure_ascii=False), encoding="utf-8"
-        )
+            time.sleep(REQUEST_SPACING_SEC)
 
-        # 2. Flatten nested JSON structures & export to JSONL + Parquet
-        if records:
-            df = pd.json_normalize(records, sep="_")
-        else:
-            df = pd.DataFrame([{"status": "no_active_alerts"}])
+    if not all_records:
+        raise RuntimeError("No GTFS-Realtime records collected in this window.")
 
-        df["ingested_at_utc"] = ingest_ts
-        df["source_url"] = meta["url"]
+    df = pd.json_normalize(all_records, sep="_")
+    parquet_path = proc_dir / f"gtfs_batch_{time_tag}.parquet"
+    df.to_parquet(parquet_path, index=False, compression="snappy")
 
-        jsonl_path = proc_dir / f"{name}.jsonl"
-        parquet_path = proc_dir / f"{name}.parquet"
+    # Estimate equivalent uncompressed JSON footprint for storage comparison
+    json_equiv_bytes = len(df.to_json(orient="records", lines=True).encode("utf-8"))
 
-        df.to_json(jsonl_path, orient="records", lines=True, force_ascii=False)
-        df.to_parquet(parquet_path, index=False, compression="snappy")
+    telemetry = {
+        "provenance": {
+            "dataset": "Malaysia GTFS-Realtime Vehicle Positions",
+            "endpoints": {k: v["url"] for k, v in FEEDS.items()},
+            "documentation_url": PORTAL_URL,
+            "data_provider": PROVIDER,
+            "license": LICENSE,
+        },
+        "date": date_str,
+        "run_started_utc": run_start.isoformat(),
+        "run_finished_utc": datetime.now(timezone.utc).isoformat(),
+        "poll_cycles": POLL_CYCLES,
+        "successful_api_calls": successful_calls,
+        "record_count": len(df),
+        "column_count": len(df.columns),
+        "total_fetch_duration_sec": round(total_fetch_sec, 4),
+        "json_equiv_bytes": json_equiv_bytes,
+        "parquet_bytes": parquet_path.stat().st_size,
+    }
 
-        run_telemetry.append(
-            {
-                "date": date_str,
-                "ingested_at_utc": ingest_ts,
-                "dataset": name,
-                "source_url": meta["url"],
-                "record_count": len(records),
-                "column_count": len(df.columns),
-                "fetch_duration_sec": round(elapsed_sec, 4),
-                "raw_bytes": raw_path.stat().st_size,
-                "jsonl_bytes": jsonl_path.stat().st_size,
-                "parquet_bytes": parquet_path.stat().st_size,
-            }
-        )
-
-        # Polite delay between API calls to respect public rate limits
-        time.sleep(2)
-
-    telemetry_path = proc_dir / "_telemetry.json"
-    telemetry_path.write_text(json.dumps(run_telemetry, indent=2), encoding="utf-8")
-    print(f"[{ingest_ts}] Successfully ingested {len(SOURCES)} open datasets.")
+    telemetry_path = proc_dir / f"_telemetry_{time_tag}.json"
+    telemetry_path.write_text(json.dumps(telemetry, indent=2), encoding="utf-8")
+    print(f"[{date_str} {time_tag}] Saved {len(df):,} GTFS-Realtime rows to {parquet_path}")
 
 
 if __name__ == "__main__":
