@@ -1,0 +1,23 @@
+{
+  "provenance": {
+    "dataset": "Malaysia GTFS-Realtime Vehicle Positions",
+    "endpoints": {
+      "rapid_bus_kl": "https://api.data.gov.my/gtfs-realtime/vehicle-position/prasarana?category=rapid-bus-kl",
+      "rapid_bus_penang": "https://api.data.gov.my/gtfs-realtime/vehicle-position/prasarana?category=rapid-bus-penang",
+      "ktmb_rail": "https://api.data.gov.my/gtfs-realtime/vehicle-position/ktmb"
+    },
+    "documentation_url": "https://developer.data.gov.my/realtime-api/gtfs-realtime",
+    "data_provider": "Prasarana & KTMB via Jabatan Digital Negara (data.gov.my)",
+    "license": "CC BY 4.0 (Creative Commons Attribution 4.0 International)"
+  },
+  "date": "2026-12-13",
+  "run_started_utc": "2026-12-13T07:37:42.574584+00:00",
+  "run_finished_utc": "2026-12-13T07:48:16.181359+00:00",
+  "poll_cycles": 10,
+  "successful_api_calls": 30,
+  "record_count": 2068,
+  "column_count": 16,
+  "total_fetch_duration_sec": 33.5057,
+  "json_equiv_bytes": 919562,
+  "parquet_bytes": 74922
+}
