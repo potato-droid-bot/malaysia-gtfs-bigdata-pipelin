@@ -2,12 +2,16 @@ name: Automated GTFS-Realtime Ingestion & 5Vs Calculation
 
 on:
   schedule:
-    # Runs every 20 minutes (each run collects 10 minutes of 60s GPS updates)
+    # Triggers every 20 minutes; concurrency queues runs back-to-back cleanly
     - cron: "*/20 * * * *"
   workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: gtfs-ingest-pipeline
+  cancel-in-progress: false
 
 jobs:
   ingest-and-analyze:
@@ -28,7 +32,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Collect 10-minute GTFS-Realtime batch
+      - name: Collect 28-minute GTFS-Realtime batch
         run: python scripts/ingest_data.py
 
       - name: Calculate cumulative 5 V's metrics
