@@ -3,6 +3,16 @@ from datetime import datetime, timezone
 from pathlib import Path
 import pandas as pd
 
+# Human-readable labels for each GTFS-Realtime feed: (Subject Name, Mode, Region)
+SUBJECT_MAP = {
+    "rapid_bus_kl": ("Rapid KL Bus", "Urban Bus", "Klang Valley (KL)"),
+    "rapid_bus_mrtfeeder": ("Rapid KL MRT Feeder Bus", "Feeder Bus", "Klang Valley (KL)"),
+    "rapid_bus_penang": ("Rapid Penang Bus", "Urban Bus", "Penang"),
+    "ktmb_rail": ("KTMB Rail (Komuter / ETS)", "Rail", "Peninsular Malaysia"),
+    "mybas_johor": ("BAS.MY Johor Bahru Bus", "Stage Bus", "Johor Bahru"),
+    "mybas_ipoh": ("BAS.MY Ipoh Bus", "Stage Bus", "Ipoh"),
+}
+
 
 def main() -> None:
     now_utc = datetime.now(timezone.utc)
@@ -19,6 +29,38 @@ def main() -> None:
 
     # Load all collected Parquet batches
     df = pd.concat((pd.read_parquet(f) for f in parquet_files), ignore_index=True)
+
+    # Attach human-readable data subject label to every record
+    df["data_subject"] = df["agency_feed"].map(
+        lambda k: SUBJECT_MAP.get(k, (str(k), "Public Transit", "Malaysia"))[0]
+    )
+
+    # --- SUBJECT / TRANSIT SERVICE BREAKDOWN ---
+    total_records = int(len(df))
+    subject_rows_md = []
+    active_subjects = []
+
+    for feed_key, sub_df in df.groupby("agency_feed", sort=False):
+        subj_name, mode, region = SUBJECT_MAP.get(
+            feed_key, (str(feed_key), "Public Transit", "Malaysia")
+        )
+        active_subjects.append(subj_name)
+        cnt = int(len(sub_df))
+        share_pct = round((cnt / max(total_records, 1)) * 100, 2)
+        veh_cnt = int(sub_df["vehicle_id"].nunique()) if "vehicle_id" in sub_df.columns else 0
+
+        if "position_speed" in sub_df.columns:
+            spds = pd.to_numeric(sub_df["position_speed"], errors="coerce").dropna()
+            avg_spd = round(float(spds.mean() * 3.6), 2) if len(spds) else 0.0
+        else:
+            avg_spd = 0.0
+
+        subject_rows_md.append(
+            f"| **{subj_name}** | {mode} | {region} | **{cnt:,}** | {share_pct}% | {veh_cnt:,} | {avg_spd} km/h |"
+        )
+
+    subject_table_md = "\n".join(subject_rows_md)
+    subjects_banner = ", ".join(active_subjects)
 
     # --- DAILY & CUMULATIVE BREAKDOWN ---
     daily_grp = (
@@ -38,7 +80,6 @@ def main() -> None:
     daily_grp["est_yearly_365d"] = (daily_grp["daily_records"] * 365).astype(int)
 
     # --- 1. VOLUME & PROJECTIONS ---
-    total_records = int(len(df))
     today_records = int(tel_df[tel_df["date"] == date_str]["record_count"].sum())
     num_days = int(len(daily_grp))
     avg_daily_records = int(round(total_records / max(num_days, 1)))
@@ -64,7 +105,6 @@ def main() -> None:
     sustained_rec_per_sec = round(total_records / elapsed_sec, 4)
     sustained_rec_per_hr = round(total_records / elapsed_hr, 2)
 
-    # Run-rate projections based on sustained hourly collection velocity
     run_rate_daily_records = int(round(sustained_rec_per_hr * 24))
     projected_monthly_records = int(round(sustained_rec_per_hr * 24 * 30))
     projected_yearly_records = int(round(sustained_rec_per_hr * 24 * 365))
@@ -142,8 +182,9 @@ def main() -> None:
 
     hist_df.to_csv(history_csv, index=False)
 
-    # Export a 25-row CSV sample so columns like vehicle_label can be viewed directly on GitHub
-    df.head(25).to_csv(metrics_dir / "sample_preview.csv", index=False)
+    # Put data_subject first in sample_preview.csv for immediate readability on GitHub
+    preview_cols = ["data_subject"] + [c for c in df.columns if c != "data_subject"]
+    df[preview_cols].head(30).to_csv(metrics_dir / "sample_preview.csv", index=False)
 
     # Build Markdown rows for the Daily Collection & Cumulative Breakdown table
     daily_rows_md = []
@@ -159,24 +200,33 @@ def main() -> None:
     report = f"""# Big Data 5 V's Calculation & Elaboration Report (GTFS-Realtime)
 
 **Last Automated Run (UTC):** `{now_utc.isoformat()}`  
-**Official Open Data Source:** [Malaysia Open Data Portal (`api.data.gov.my`)](https://developer.data.gov.my/realtime-api/gtfs-realtime) — Prasarana & KTMB  
+**Collected Data Subjects:** {subjects_banner}  
+**Official Open Data Source:** [Malaysia Open Data Portal (`api.data.gov.my`)](https://developer.data.gov.my/realtime-api/gtfs-realtime) — Prasarana, KTMB & BAS.MY  
 **License:** Creative Commons Attribution 4.0 International (CC BY 4.0)  
 
 ---
 
-## 1. Live Calculated 5 V's Summary ({date_str})
+## 1. Collected Data Subjects Breakdown
+
+| Data Subject | Transport Mode | Region | Collected Records | Share (%) | Distinct Vehicles | Mean Speed |
+| :--- | :--- | :--- | :---: | :---: | :---: | :---: |
+{subject_table_md}
+
+---
+
+## 2. Live Calculated 5 V's Summary ({date_str})
 
 | Big Data Dimension | Calculated Metric | Value | Formula / Measurement Basis |
 | :--- | :--- | :--- | :--- |
 | **1. Volume** | Cumulative Collected Records ($N_{{\\text{{total}}}}$) | **{total_records:,} rows** ({tier_b_progress_pct}% of 1M target) | $\\sum N_i$ across all {num_days} collection day(s) |
-| **1. Volume** | Today's Ingested Records ($N_{{\\text{{today}}}}$) | **{today_records:,} rows** | Collected on `{date_str}` across 3 transit feeds |
+| **1. Volume** | Today's Ingested Records ($N_{{\\text{{today}}}}$) | **{today_records:,} rows** | Collected on `{date_str}` across {distinct_agencies} transit subjects |
 | **1. Volume** | Observed Daily Average / 24h Run-Rate | **{avg_daily_records:,}** / **{run_rate_daily_records:,} rec/day** | $N_{{\\text{{total}}}} / D$ vs. $\\lambda_{{\\text{{sustained}}}} \\times 24\\text{{h}}$ |
 | **1. Volume** | Projected Monthly Volume (30 Days) | **{projected_monthly_records:,} rows/month** | $\\lambda_{{\\text{{sustained}}}} \\times 24\\text{{h}} \\times 30\\text{{d}}$ |
 | **1. Volume** | Projected Annual Volume (365 Days) | **{projected_yearly_records:,} rows/year** | $\\lambda_{{\\text{{sustained}}}} \\times 24\\text{{h}} \\times 365\\text{{d}}$ |
 | **1. Volume** | Parquet Storage vs. JSON Equivalent | **{total_parquet_mb} MB** vs. **{total_json_equiv_mb} MB** ({compression_ratio}x smaller) | Columnar Snappy compression ($R_c = S_{{\\text{{JSON}}}} / S_{{\\text{{Parquet}}}}$) |
 | **2. Velocity** | Sustained Collection Velocity | **{sustained_rec_per_hr:,} rec/hr** (**{sustained_rec_per_sec} rec/s**) | $N_{{\\text{{total}}}} / \\Delta t_{{\\text{{elapsed}}}}$ across continuous operation |
 | **2. Velocity** | Active API Fetch Throughput ($\\lambda_{{\\text{{fetch}}}}$) | **{api_throughput_rec_sec} rec/s** ({api_throughput_kb_sec} KB/s) | $N_{{\\text{{total}}}} / \\Delta t_{{\\text{{fetch}}}}$ during active HTTP downloads |
-| **3. Variety** | Multi-Modal Transit Agencies | **{distinct_agencies} feeds** (`rapid-bus-kl`, `rapid-bus-penang`, `ktmb`) | Urban bus, island bus, and intercity/commuter rail |
+| **3. Variety** | Multi-Modal Transit Subjects | **{distinct_agencies} subjects** ({subjects_banner}) | Urban bus, feeder bus, stage bus, and rail |
 | **3. Variety** | Schema & Format Diversity | **{total_attributes} attributes / 3 formats** | Binary Protobuf (`.proto`) $\\rightarrow$ Parquet (`.parquet`) + JSON |
 | **4. Veracity** | Cell Completeness ($C$) | **{completeness_pct}%** | $C = (1 - N_{{\\text{{null}}}} / N_{{\\text{{cells}}}}) \\times 100$ |
 | **4. Veracity** | Unique Transponder Pings ($U$) | **{uniqueness_pct}%** ({unique_updates:,} unique) | Deduplicated on `(agency_feed, vehicle_id, timestamp)` |
@@ -186,7 +236,7 @@ def main() -> None:
 
 ---
 
-## 2. Daily & Cumulative Collection Breakdown
+## 3. Daily & Cumulative Collection Breakdown
 
 | Date (UTC) | Batches | Daily Records | Cumulative Records | Daily Velocity (rec/hr) | Daily Velocity (rec/s) | Est. Monthly (30d) | Est. Yearly (365d) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -194,13 +244,13 @@ def main() -> None:
 
 ---
 
-## 3. Academic Elaboration of the 5 V's
+## 4. Academic Elaboration of the 5 V's
 
 ### 1. Volume (High-Frequency Spatiotemporal Scale)
-Polling live GPS vehicle positions across **Rapid KL**, **Rapid Penang**, and **KTMB** accumulates **{total_records:,} rows** so far at a sustained pace of **{run_rate_daily_records:,} rows/day**, projecting to **{projected_monthly_records:,} rows/month** and **{projected_yearly_records:,} rows/year**. Storing decoded Protocol Buffer records in **Snappy-compressed Apache Parquet** achieves a **{compression_ratio}x storage reduction** compared to row-oriented JSON.
+Polling live GPS vehicle positions across **{subjects_banner}** accumulates **{total_records:,} rows** so far at a sustained pace of **{run_rate_daily_records:,} rows/day**, projecting to **{projected_monthly_records:,} rows/month** and **{projected_yearly_records:,} rows/year**. Storing decoded Protocol Buffer records in **Snappy-compressed Apache Parquet** achieves a **{compression_ratio}x storage reduction** compared to row-oriented JSON.
 
 ### 2. Velocity (Sustained Stream Rate vs. Active Ingestion Speed)
-Upstream GTFS-Realtime vehicle positions refresh every **30 seconds**. Executing 10-minute polling bursts every 20 minutes yields a sustained end-to-end collection velocity of **{sustained_rec_per_hr:,} records/hour** (**{sustained_rec_per_sec} records/sec**), while active network parsing runs at **{api_throughput_rec_sec} records/sec** during HTTP fetches.
+Upstream GTFS-Realtime vehicle positions refresh every **30 seconds**. Executing continuous polling bursts yields a sustained end-to-end collection velocity of **{sustained_rec_per_hr:,} records/hour** (**{sustained_rec_per_sec} records/sec**), while active network parsing runs at **{api_throughput_rec_sec} records/sec** during HTTP fetches.
 
 ### 3. Variety (Binary Protobuf, Geospatial & Multi-Modal Telemetry)
 The pipeline ingests binary **Protocol Buffers (`.proto`)**, logs JSON run telemetry, and outputs structured columnar **Apache Parquet** across bus and rail modes, combining continuous GPS coordinates (`latitude`, `longitude`), kinematic vectors (`speed`, `bearing`), hierarchical trip/route IDs, and free-text `vehicle_label` identifiers.
@@ -209,7 +259,7 @@ The pipeline ingests binary **Protocol Buffers (`.proto`)**, logs JSON run telem
 Real-world transit GPS transponders occasionally transmit stale timestamps when parked at depots or out-of-bounds coordinates (`E028`). Automated quality checks measure **Completeness ({completeness_pct}%)**, **Unique Transponder Updates ({uniqueness_pct}%)**, and **Malaysian Geospatial Validity ({geo_validity_pct}%)** across every cumulative run.
 
 ### 5. Value (Urban Mobility & Congestion Intelligence)
-Tracking **{distinct_vehicles:,} distinct public transport vehicles** at a mean speed of **{mean_speed_kmh} km/h** ({moving_pct}% actively moving) supports corridor congestion analysis, peak-hour bottleneck detection, and transit reliability evaluation.
+Tracking **{distinct_vehicles:,} distinct public transport vehicles** at a mean speed of **{mean_speed_kmh} km/h** ({moving_pct}% actively moving) supports corridor congestion analysis, peak-hour bottleneck detection, and transit reliability evaluation across Malaysian cities.
 """
     Path("5VS_ELABORATION.md").write_text(report, encoding="utf-8")
     print(f"[{date_str}] Updated 5VS_ELABORATION.md | Cumulative records: {total_records:,}")
