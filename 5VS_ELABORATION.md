@@ -1,6 +1,6 @@
 # Big Data 5 V's Calculation & Elaboration Report (GTFS-Realtime)
 
-**Last Automated Run (UTC):** `2026-12-18T10:49:14.076084+00:00`  
+**Last Automated Run (UTC):** `2026-12-18T11:28:44.303886+00:00`  
 **Collected Data Subjects:** Rapid KL Bus, Rapid Penang Bus, KTMB Rail (Komuter / ETS), Rapid KL MRT Feeder Bus, BAS.MY Johor Bahru Bus, BAS.MY Ipoh Bus  
 **Official Open Data Source:** [Malaysia Open Data Portal (`api.data.gov.my`)](https://developer.data.gov.my/realtime-api/gtfs-realtime) — Prasarana, KTMB & BAS.MY  
 **License:** Creative Commons Attribution 4.0 International (CC BY 4.0)  
@@ -11,12 +11,12 @@
 
 | Data Subject | Transport Mode | Region | Collected Records | Share (%) | Distinct Vehicles | Mean Speed |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: |
-| **Rapid KL Bus** | Urban Bus | Klang Valley (KL) | **89,466** | 17.03% | 236 | 66.51 km/h |
-| **Rapid Penang Bus** | Urban Bus | Penang | **177,813** | 33.84% | 313 | 63.8 km/h |
-| **KTMB Rail (Komuter / ETS)** | Rail | Peninsular Malaysia | **4,687** | 0.89% | 31 | 324.0 km/h |
-| **Rapid KL MRT Feeder Bus** | Feeder Bus | Klang Valley (KL) | **137,940** | 26.25% | 254 | 61.03 km/h |
-| **BAS.MY Johor Bahru Bus** | Stage Bus | Johor Bahru | **97,960** | 18.64% | 150 | 0.0 km/h |
-| **BAS.MY Ipoh Bus** | Stage Bus | Ipoh | **17,579** | 3.35% | 55 | 0.0 km/h |
+| **Rapid KL Bus** | Urban Bus | Klang Valley (KL) | **90,658** | 17.01% | 237 | 66.39 km/h |
+| **Rapid Penang Bus** | Urban Bus | Penang | **180,252** | 33.83% | 313 | 63.71 km/h |
+| **KTMB Rail (Komuter / ETS)** | Rail | Peninsular Malaysia | **4,791** | 0.9% | 31 | 324.0 km/h |
+| **Rapid KL MRT Feeder Bus** | Feeder Bus | Klang Valley (KL) | **139,932** | 26.26% | 254 | 60.92 km/h |
+| **BAS.MY Johor Bahru Bus** | Stage Bus | Johor Bahru | **99,335** | 18.64% | 150 | 0.0 km/h |
+| **BAS.MY Ipoh Bus** | Stage Bus | Ipoh | **17,900** | 3.36% | 55 | 0.0 km/h |
 
 ---
 
@@ -24,21 +24,21 @@
 
 | Big Data Dimension | Calculated Metric | Value | Formula / Measurement Basis |
 | :--- | :--- | :--- | :--- |
-| **1. Volume** | Cumulative Collected Records ($N_{\text{total}}$) | **525,445 rows** (52.54% of 1M target) | $\sum N_i$ across all 6 collection day(s) |
-| **1. Volume** | Today's Ingested Records ($N_{\text{today}}$) | **83,002 rows** | Collected on `2026-12-18` across 6 transit subjects |
-| **1. Volume** | Observed Daily Average / 24h Run-Rate | **87,574** / **101,024 rec/day** | $N_{\text{total}} / D$ vs. $\lambda_{\text{sustained}} \times 24\text{h}$ |
-| **1. Volume** | Projected Monthly Volume (30 Days) | **3,030,725 rows/month** | $\lambda_{\text{sustained}} \times 24\text{h} \times 30\text{d}$ |
-| **1. Volume** | Projected Annual Volume (365 Days) | **36,873,818 rows/year** | $\lambda_{\text{sustained}} \times 24\text{h} \times 365\text{d}$ |
-| **1. Volume** | Parquet Storage vs. JSON Equivalent | **20.944 MB** vs. **247.456 MB** (11.82x smaller) | Columnar Snappy compression ($R_c = S_{\text{JSON}} / S_{\text{Parquet}}$) |
-| **2. Velocity** | Sustained Collection Velocity | **4,209.34 rec/hr** (**1.1693 rec/s**) | $N_{\text{total}} / \Delta t_{\text{elapsed}}$ across continuous operation |
-| **2. Velocity** | Active API Fetch Throughput ($\lambda_{\text{fetch}}$) | **45.95 rec/s** (22.16 KB/s) | $N_{\text{total}} / \Delta t_{\text{fetch}}$ during active HTTP downloads |
+| **1. Volume** | Cumulative Collected Records ($N_{\text{total}}$) | **532,868 rows** (53.29% of 1M target) | $\sum N_i$ across all 6 collection day(s) |
+| **1. Volume** | Today's Ingested Records ($N_{\text{today}}$) | **90,425 rows** | Collected on `2026-12-18` across 6 transit subjects |
+| **1. Volume** | Observed Daily Average / 24h Run-Rate | **88,811** / **101,913 rec/day** | $N_{\text{total}} / D$ vs. $\lambda_{\text{sustained}} \times 24\text{h}$ |
+| **1. Volume** | Projected Monthly Volume (30 Days) | **3,057,394 rows/month** | $\lambda_{\text{sustained}} \times 24\text{h} \times 30\text{d}$ |
+| **1. Volume** | Projected Annual Volume (365 Days) | **37,198,289 rows/year** | $\lambda_{\text{sustained}} \times 24\text{h} \times 365\text{d}$ |
+| **1. Volume** | Parquet Storage vs. JSON Equivalent | **21.233 MB** vs. **250.964 MB** (11.82x smaller) | Columnar Snappy compression ($R_c = S_{\text{JSON}} / S_{\text{Parquet}}$) |
+| **2. Velocity** | Sustained Collection Velocity | **4,246.38 rec/hr** (**1.1796 rec/s**) | $N_{\text{total}} / \Delta t_{\text{elapsed}}$ across continuous operation |
+| **2. Velocity** | Active API Fetch Throughput ($\lambda_{\text{fetch}}$) | **46.29 rec/s** (22.33 KB/s) | $N_{\text{total}} / \Delta t_{\text{fetch}}$ during active HTTP downloads |
 | **3. Variety** | Multi-Modal Transit Subjects | **6 subjects** (Rapid KL Bus, Rapid Penang Bus, KTMB Rail (Komuter / ETS), Rapid KL MRT Feeder Bus, BAS.MY Johor Bahru Bus, BAS.MY Ipoh Bus) | Urban bus, feeder bus, stage bus, and rail |
 | **3. Variety** | Schema & Format Diversity | **19 attributes / 3 formats** | Binary Protobuf (`.proto`) $\rightarrow$ Parquet (`.parquet`) + JSON |
 | **4. Veracity** | Cell Completeness ($C$) | **76.76%** | $C = (1 - N_{\text{null}} / N_{\text{cells}}) \times 100$ |
-| **4. Veracity** | Unique Transponder Pings ($U$) | **99.65%** (523,583 unique) | Deduplicated on `(agency_feed, vehicle_id, timestamp)` |
+| **4. Veracity** | Unique Transponder Pings ($U$) | **99.65%** (530,992 unique) | Deduplicated on `(agency_feed, vehicle_id, timestamp)` |
 | **4. Veracity** | Geospatial Bounding Validity ($V_{\text{geo}}$) | **99.72%** | Checks $0.8^\circ\text{N} \le \text{lat} \le 7.5^\circ\text{N}$, $99.5^\circ\text{E} \le \text{lon} \le 119.5^\circ\text{E}$ |
-| **5. Value** | Active Fleet Size Tracked | **1,038 vehicles** | Distinct buses and trains monitored across Malaysia |
-| **5. Value** | Mean Fleet Speed & Utilization | **66.43 km/h** (68.04% in motion) | Derived from live GPS speed telemetry (`position_speed`) |
+| **5. Value** | Active Fleet Size Tracked | **1,039 vehicles** | Distinct buses and trains monitored across Malaysia |
+| **5. Value** | Mean Fleet Speed & Utilization | **66.35 km/h** (68.01% in motion) | Derived from live GPS speed telemetry (`position_speed`) |
 
 ---
 
@@ -51,17 +51,17 @@
 | `2026-12-15` | 15 | **66,295** | **173,531** | 2,762.29 rec/hr | 0.7673 rec/s | 1,988,850 | 24,197,675 |
 | `2026-12-16` | 31 | **131,112** | **304,643** | 5,463.00 rec/hr | 1.5175 rec/s | 3,933,360 | 47,855,880 |
 | `2026-12-17` | 31 | **137,800** | **442,443** | 5,741.67 rec/hr | 1.5949 rec/s | 4,134,000 | 50,297,000 |
-| `2026-12-18` | 13 | **83,002** | **525,445** | 3,458.42 rec/hr | 0.9607 rec/s | 2,490,060 | 30,295,730 |
+| `2026-12-18` | 14 | **90,425** | **532,868** | 3,767.71 rec/hr | 1.0466 rec/s | 2,712,750 | 33,005,125 |
 
 ---
 
 ## 4. Academic Elaboration of the 5 V's
 
 ### 1. Volume (High-Frequency Spatiotemporal Scale)
-Polling live GPS vehicle positions across **Rapid KL Bus, Rapid Penang Bus, KTMB Rail (Komuter / ETS), Rapid KL MRT Feeder Bus, BAS.MY Johor Bahru Bus, BAS.MY Ipoh Bus** accumulates **525,445 rows** so far at a sustained pace of **101,024 rows/day**, projecting to **3,030,725 rows/month** and **36,873,818 rows/year**. Storing decoded Protocol Buffer records in **Snappy-compressed Apache Parquet** achieves a **11.82x storage reduction** compared to row-oriented JSON.
+Polling live GPS vehicle positions across **Rapid KL Bus, Rapid Penang Bus, KTMB Rail (Komuter / ETS), Rapid KL MRT Feeder Bus, BAS.MY Johor Bahru Bus, BAS.MY Ipoh Bus** accumulates **532,868 rows** so far at a sustained pace of **101,913 rows/day**, projecting to **3,057,394 rows/month** and **37,198,289 rows/year**. Storing decoded Protocol Buffer records in **Snappy-compressed Apache Parquet** achieves a **11.82x storage reduction** compared to row-oriented JSON.
 
 ### 2. Velocity (Sustained Stream Rate vs. Active Ingestion Speed)
-Upstream GTFS-Realtime vehicle positions refresh every **30 seconds**. Executing continuous polling bursts yields a sustained end-to-end collection velocity of **4,209.34 records/hour** (**1.1693 records/sec**), while active network parsing runs at **45.95 records/sec** during HTTP fetches.
+Upstream GTFS-Realtime vehicle positions refresh every **30 seconds**. Executing continuous polling bursts yields a sustained end-to-end collection velocity of **4,246.38 records/hour** (**1.1796 records/sec**), while active network parsing runs at **46.29 records/sec** during HTTP fetches.
 
 ### 3. Variety (Binary Protobuf, Geospatial & Multi-Modal Telemetry)
 The pipeline ingests binary **Protocol Buffers (`.proto`)**, logs JSON run telemetry, and outputs structured columnar **Apache Parquet** across bus and rail modes, combining continuous GPS coordinates (`latitude`, `longitude`), kinematic vectors (`speed`, `bearing`), hierarchical trip/route IDs, and free-text `vehicle_label` identifiers.
@@ -70,4 +70,4 @@ The pipeline ingests binary **Protocol Buffers (`.proto`)**, logs JSON run telem
 Real-world transit GPS transponders occasionally transmit stale timestamps when parked at depots or out-of-bounds coordinates (`E028`). Automated quality checks measure **Completeness (76.76%)**, **Unique Transponder Updates (99.65%)**, and **Malaysian Geospatial Validity (99.72%)** across every cumulative run.
 
 ### 5. Value (Urban Mobility & Congestion Intelligence)
-Tracking **1,038 distinct public transport vehicles** at a mean speed of **66.43 km/h** (68.04% actively moving) supports corridor congestion analysis, peak-hour bottleneck detection, and transit reliability evaluation across Malaysian cities.
+Tracking **1,039 distinct public transport vehicles** at a mean speed of **66.35 km/h** (68.01% actively moving) supports corridor congestion analysis, peak-hour bottleneck detection, and transit reliability evaluation across Malaysian cities.
