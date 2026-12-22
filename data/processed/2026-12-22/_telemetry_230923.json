@@ -1,0 +1,26 @@
+{
+  "provenance": {
+    "dataset": "Malaysia GTFS-Realtime Vehicle Positions",
+    "endpoints": {
+      "rapid_bus_kl": "https://api.data.gov.my/gtfs-realtime/vehicle-position/prasarana?category=rapid-bus-kl",
+      "rapid_bus_mrtfeeder": "https://api.data.gov.my/gtfs-realtime/vehicle-position/prasarana?category=rapid-bus-mrtfeeder",
+      "rapid_bus_penang": "https://api.data.gov.my/gtfs-realtime/vehicle-position/prasarana?category=rapid-bus-penang",
+      "ktmb_rail": "https://api.data.gov.my/gtfs-realtime/vehicle-position/ktmb",
+      "mybas_johor": "https://api.data.gov.my/gtfs-realtime/vehicle-position/mybas-johor",
+      "mybas_ipoh": "https://api.data.gov.my/gtfs-realtime/vehicle-position/mybas-ipoh"
+    },
+    "documentation_url": "https://developer.data.gov.my/realtime-api/gtfs-realtime",
+    "data_provider": "Prasarana, KTMB & BAS.MY via Jabatan Digital Negara (data.gov.my)",
+    "license": "CC BY 4.0 (Creative Commons Attribution 4.0 International)"
+  },
+  "date": "2026-12-22",
+  "run_started_utc": "2026-12-22T23:09:23.282182+00:00",
+  "run_finished_utc": "2026-12-22T23:38:39.988243+00:00",
+  "poll_cycles": 14,
+  "successful_api_calls": 84,
+  "record_count": 6194,
+  "column_count": 18,
+  "total_fetch_duration_sec": 76.4401,
+  "json_equiv_bytes": 3060680,
+  "parquet_bytes": 234542
+}
